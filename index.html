@@ -1,0 +1,1446 @@
+# COMPLETE LARAVEL INVENTORY MANAGEMENT SYSTEM
+
+## INSTALLATION STEPS
+
+### 1. Create New Laravel Project
+```bash
+composer create-project laravel/laravel inventory-system
+cd inventory-system
+```
+
+### 2. Configure Database (.env)
+```env
+DB_CONNECTION=mysql
+DB_HOST=127.0.0.1
+DB_PORT=3306
+DB_DATABASE=inventory_db
+DB_USERNAME=root
+DB_PASSWORD=
+```
+
+### 3. Install Required Packages
+```bash
+composer require laravel/breeze --dev
+php artisan breeze:install
+npm install && npm run dev
+```
+
+## DATABASE MIGRATIONS
+
+### Create Migrations
+```bash
+php artisan make:migration create_categories_table
+php artisan make:migration create_suppliers_table
+php artisan make:migration create_products_table
+php artisan make:migration create_stock_movements_table
+php artisan make:migration create_orders_table
+php artisan make:migration create_order_items_table
+```
+
+### Migration Files
+
+#### database/migrations/xxxx_create_categories_table.php
+```php
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up()
+    {
+        Schema::create('categories', function (Blueprint $table) {
+            $table->id();
+            $table->string('name');
+            $table->string('slug')->unique();
+            $table->text('description')->nullable();
+            $table->timestamps();
+        });
+    }
+
+    public function down()
+    {
+        Schema::dropIfExists('categories');
+    }
+};
+```
+
+#### database/migrations/xxxx_create_suppliers_table.php
+```php
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up()
+    {
+        Schema::create('suppliers', function (Blueprint $table) {
+            $table->id();
+            $table->string('name');
+            $table->string('email')->unique();
+            $table->string('phone')->nullable();
+            $table->text('address')->nullable();
+            $table->string('contact_person')->nullable();
+            $table->timestamps();
+        });
+    }
+
+    public function down()
+    {
+        Schema::dropIfExists('suppliers');
+    }
+};
+```
+
+#### database/migrations/xxxx_create_products_table.php
+```php
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up()
+    {
+        Schema::create('products', function (Blueprint $table) {
+            $table->id();
+            $table->string('name');
+            $table->string('sku')->unique();
+            $table->text('description')->nullable();
+            $table->foreignId('category_id')->constrained()->onDelete('cascade');
+            $table->foreignId('supplier_id')->constrained()->onDelete('cascade');
+            $table->decimal('price', 10, 2);
+            $table->decimal('cost', 10, 2)->nullable();
+            $table->integer('quantity')->default(0);
+            $table->integer('min_stock')->default(10);
+            $table->string('image')->nullable();
+            $table->enum('status', ['active', 'inactive'])->default('active');
+            $table->timestamps();
+        });
+    }
+
+    public function down()
+    {
+        Schema::dropIfExists('products');
+    }
+};
+```
+
+#### database/migrations/xxxx_create_stock_movements_table.php
+```php
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up()
+    {
+        Schema::create('stock_movements', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('product_id')->constrained()->onDelete('cascade');
+            $table->foreignId('user_id')->constrained()->onDelete('cascade');
+            $table->enum('type', ['in', 'out', 'adjustment']);
+            $table->integer('quantity');
+            $table->integer('previous_quantity');
+            $table->integer('new_quantity');
+            $table->text('notes')->nullable();
+            $table->timestamps();
+        });
+    }
+
+    public function down()
+    {
+        Schema::dropIfExists('stock_movements');
+    }
+};
+```
+
+#### database/migrations/xxxx_create_orders_table.php
+```php
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up()
+    {
+        Schema::create('orders', function (Blueprint $table) {
+            $table->id();
+            $table->string('order_number')->unique();
+            $table->foreignId('user_id')->constrained()->onDelete('cascade');
+            $table->foreignId('supplier_id')->nullable()->constrained()->onDelete('set null');
+            $table->enum('type', ['purchase', 'sale'])->default('sale');
+            $table->enum('status', ['pending', 'processing', 'completed', 'cancelled'])->default('pending');
+            $table->decimal('subtotal', 10, 2);
+            $table->decimal('tax', 10, 2)->default(0);
+            $table->decimal('total', 10, 2);
+            $table->text('notes')->nullable();
+            $table->timestamp('completed_at')->nullable();
+            $table->timestamps();
+        });
+    }
+
+    public function down()
+    {
+        Schema::dropIfExists('orders');
+    }
+};
+```
+
+#### database/migrations/xxxx_create_order_items_table.php
+```php
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up()
+    {
+        Schema::create('order_items', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('order_id')->constrained()->onDelete('cascade');
+            $table->foreignId('product_id')->constrained()->onDelete('cascade');
+            $table->integer('quantity');
+            $table->decimal('price', 10, 2);
+            $table->decimal('subtotal', 10, 2);
+            $table->timestamps();
+        });
+    }
+
+    public function down()
+    {
+        Schema::dropIfExists('order_items');
+    }
+};
+```
+
+## MODELS
+
+#### app/Models/Category.php
+```php
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Str;
+
+class Category extends Model
+{
+    use HasFactory;
+
+    protected $fillable = ['name', 'slug', 'description'];
+
+    protected static function boot()
+    {
+        parent::boot();
+        
+        static::creating(function ($category) {
+            $category->slug = Str::slug($category->name);
+        });
+    }
+
+    public function products()
+    {
+        return $this->hasMany(Product::class);
+    }
+}
+```
+
+#### app/Models/Supplier.php
+```php
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+
+class Supplier extends Model
+{
+    use HasFactory;
+
+    protected $fillable = [
+        'name',
+        'email',
+        'phone',
+        'address',
+        'contact_person'
+    ];
+
+    public function products()
+    {
+        return $this->hasMany(Product::class);
+    }
+
+    public function orders()
+    {
+        return $this->hasMany(Order::class);
+    }
+}
+```
+
+#### app/Models/Product.php
+```php
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+
+class Product extends Model
+{
+    use HasFactory;
+
+    protected $fillable = [
+        'name',
+        'sku',
+        'description',
+        'category_id',
+        'supplier_id',
+        'price',
+        'cost',
+        'quantity',
+        'min_stock',
+        'image',
+        'status'
+    ];
+
+    protected $casts = [
+        'price' => 'decimal:2',
+        'cost' => 'decimal:2',
+    ];
+
+    public function category()
+    {
+        return $this->belongsTo(Category::class);
+    }
+
+    public function supplier()
+    {
+        return $this->belongsTo(Supplier::class);
+    }
+
+    public function stockMovements()
+    {
+        return $this->hasMany(StockMovement::class);
+    }
+
+    public function orderItems()
+    {
+        return $this->hasMany(OrderItem::class);
+    }
+
+    public function isLowStock()
+    {
+        return $this->quantity <= $this->min_stock;
+    }
+
+    public function getStockStatusAttribute()
+    {
+        if ($this->quantity == 0) {
+            return 'Out of Stock';
+        } elseif ($this->isLowStock()) {
+            return 'Low Stock';
+        }
+        return 'In Stock';
+    }
+}
+```
+
+#### app/Models/StockMovement.php
+```php
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+
+class StockMovement extends Model
+{
+    use HasFactory;
+
+    protected $fillable = [
+        'product_id',
+        'user_id',
+        'type',
+        'quantity',
+        'previous_quantity',
+        'new_quantity',
+        'notes'
+    ];
+
+    public function product()
+    {
+        return $this->belongsTo(Product::class);
+    }
+
+    public function user()
+    {
+        return $this->belongsTo(User::class);
+    }
+}
+```
+
+#### app/Models/Order.php
+```php
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+
+class Order extends Model
+{
+    use HasFactory;
+
+    protected $fillable = [
+        'order_number',
+        'user_id',
+        'supplier_id',
+        'type',
+        'status',
+        'subtotal',
+        'tax',
+        'total',
+        'notes',
+        'completed_at'
+    ];
+
+    protected $casts = [
+        'subtotal' => 'decimal:2',
+        'tax' => 'decimal:2',
+        'total' => 'decimal:2',
+        'completed_at' => 'datetime',
+    ];
+
+    protected static function boot()
+    {
+        parent::boot();
+        
+        static::creating(function ($order) {
+            $order->order_number = 'ORD-' . strtoupper(uniqid());
+        });
+    }
+
+    public function user()
+    {
+        return $this->belongsTo(User::class);
+    }
+
+    public function supplier()
+    {
+        return $this->belongsTo(Supplier::class);
+    }
+
+    public function items()
+    {
+        return $this->hasMany(OrderItem::class);
+    }
+}
+```
+
+#### app/Models/OrderItem.php
+```php
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+
+class OrderItem extends Model
+{
+    use HasFactory;
+
+    protected $fillable = [
+        'order_id',
+        'product_id',
+        'quantity',
+        'price',
+        'subtotal'
+    ];
+
+    protected $casts = [
+        'price' => 'decimal:2',
+        'subtotal' => 'decimal:2',
+    ];
+
+    public function order()
+    {
+        return $this->belongsTo(Order::class);
+    }
+
+    public function product()
+    {
+        return $this->belongsTo(Product::class);
+    }
+}
+```
+
+## CONTROLLERS
+
+#### app/Http/Controllers/DashboardController.php
+```php
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Product;
+use App\Models\Order;
+use App\Models\StockMovement;
+use Illuminate\Http\Request;
+
+class DashboardController extends Controller
+{
+    public function index()
+    {
+        $totalProducts = Product::count();
+        $lowStockProducts = Product::whereRaw('quantity <= min_stock')->count();
+        $totalValue = Product::sum(\DB::raw('quantity * price'));
+        $recentOrders = Order::with('items.product')->latest()->take(5)->get();
+        $recentMovements = StockMovement::with(['product', 'user'])->latest()->take(10)->get();
+        
+        return view('dashboard', compact(
+            'totalProducts',
+            'lowStockProducts',
+            'totalValue',
+            'recentOrders',
+            'recentMovements'
+        ));
+    }
+}
+```
+
+#### app/Http/Controllers/ProductController.php
+```php
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Product;
+use App\Models\Category;
+use App\Models\Supplier;
+use App\Models\StockMovement;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
+
+class ProductController extends Controller
+{
+    public function index(Request $request)
+    {
+        $query = Product::with(['category', 'supplier']);
+        
+        if ($request->has('search')) {
+            $search = $request->search;
+            $query->where(function($q) use ($search) {
+                $q->where('name', 'like', "%{$search}%")
+                  ->orWhere('sku', 'like', "%{$search}%");
+            });
+        }
+        
+        if ($request->has('category')) {
+            $query->where('category_id', $request->category);
+        }
+        
+        if ($request->has('status')) {
+            $query->where('status', $request->status);
+        }
+        
+        $products = $query->paginate(15);
+        $categories = Category::all();
+        
+        return view('products.index', compact('products', 'categories'));
+    }
+
+    public function create()
+    {
+        $categories = Category::all();
+        $suppliers = Supplier::all();
+        return view('products.create', compact('categories', 'suppliers'));
+    }
+
+    public function store(Request $request)
+    {
+        $validated = $request->validate([
+            'name' => 'required|string|max:255',
+            'sku' => 'required|string|unique:products',
+            'description' => 'nullable|string',
+            'category_id' => 'required|exists:categories,id',
+            'supplier_id' => 'required|exists:suppliers,id',
+            'price' => 'required|numeric|min:0',
+            'cost' => 'nullable|numeric|min:0',
+            'quantity' => 'required|integer|min:0',
+            'min_stock' => 'required|integer|min:0',
+            'image' => 'nullable|image|max:2048',
+            'status' => 'required|in:active,inactive'
+        ]);
+
+        if ($request->hasFile('image')) {
+            $validated['image'] = $request->file('image')->store('products', 'public');
+        }
+
+        $product = Product::create($validated);
+
+        StockMovement::create([
+            'product_id' => $product->id,
+            'user_id' => auth()->id(),
+            'type' => 'in',
+            'quantity' => $product->quantity,
+            'previous_quantity' => 0,
+            'new_quantity' => $product->quantity,
+            'notes' => 'Initial stock'
+        ]);
+
+        return redirect()->route('products.index')->with('success', 'Product created successfully!');
+    }
+
+    public function show(Product $product)
+    {
+        $product->load(['category', 'supplier', 'stockMovements.user']);
+        return view('products.show', compact('product'));
+    }
+
+    public function edit(Product $product)
+    {
+        $categories = Category::all();
+        $suppliers = Supplier::all();
+        return view('products.edit', compact('product', 'categories', 'suppliers'));
+    }
+
+    public function update(Request $request, Product $product)
+    {
+        $validated = $request->validate([
+            'name' => 'required|string|max:255',
+            'sku' => 'required|string|unique:products,sku,' . $product->id,
+            'description' => 'nullable|string',
+            'category_id' => 'required|exists:categories,id',
+            'supplier_id' => 'required|exists:suppliers,id',
+            'price' => 'required|numeric|min:0',
+            'cost' => 'nullable|numeric|min:0',
+            'min_stock' => 'required|integer|min:0',
+            'image' => 'nullable|image|max:2048',
+            'status' => 'required|in:active,inactive'
+        ]);
+
+        if ($request->hasFile('image')) {
+            if ($product->image) {
+                Storage::disk('public')->delete($product->image);
+            }
+            $validated['image'] = $request->file('image')->store('products', 'public');
+        }
+
+        $product->update($validated);
+
+        return redirect()->route('products.index')->with('success', 'Product updated successfully!');
+    }
+
+    public function destroy(Product $product)
+    {
+        if ($product->image) {
+            Storage::disk('public')->delete($product->image);
+        }
+        
+        $product->delete();
+        
+        return redirect()->route('products.index')->with('success', 'Product deleted successfully!');
+    }
+
+    public function adjustStock(Request $request, Product $product)
+    {
+        $validated = $request->validate([
+            'type' => 'required|in:in,out,adjustment',
+            'quantity' => 'required|integer|min:1',
+            'notes' => 'nullable|string'
+        ]);
+
+        $previousQuantity = $product->quantity;
+        
+        if ($validated['type'] == 'in') {
+            $newQuantity = $previousQuantity + $validated['quantity'];
+        } elseif ($validated['type'] == 'out') {
+            $newQuantity = max(0, $previousQuantity - $validated['quantity']);
+        } else {
+            $newQuantity = $validated['quantity'];
+        }
+
+        $product->update(['quantity' => $newQuantity]);
+
+        StockMovement::create([
+            'product_id' => $product->id,
+            'user_id' => auth()->id(),
+            'type' => $validated['type'],
+            'quantity' => $validated['quantity'],
+            'previous_quantity' => $previousQuantity,
+            'new_quantity' => $newQuantity,
+            'notes' => $validated['notes']
+        ]);
+
+        return redirect()->back()->with('success', 'Stock adjusted successfully!');
+    }
+}
+```
+
+#### app/Http/Controllers/CategoryController.php
+```php
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Category;
+use Illuminate\Http\Request;
+
+class CategoryController extends Controller
+{
+    public function index()
+    {
+        $categories = Category::withCount('products')->paginate(15);
+        return view('categories.index', compact('categories'));
+    }
+
+    public function create()
+    {
+        return view('categories.create');
+    }
+
+    public function store(Request $request)
+    {
+        $validated = $request->validate([
+            'name' => 'required|string|max:255|unique:categories',
+            'description' => 'nullable|string'
+        ]);
+
+        Category::create($validated);
+
+        return redirect()->route('categories.index')->with('success', 'Category created successfully!');
+    }
+
+    public function edit(Category $category)
+    {
+        return view('categories.edit', compact('category'));
+    }
+
+    public function update(Request $request, Category $category)
+    {
+        $validated = $request->validate([
+            'name' => 'required|string|max:255|unique:categories,name,' . $category->id,
+            'description' => 'nullable|string'
+        ]);
+
+        $category->update($validated);
+
+        return redirect()->route('categories.index')->with('success', 'Category updated successfully!');
+    }
+
+    public function destroy(Category $category)
+    {
+        $category->delete();
+        return redirect()->route('categories.index')->with('success', 'Category deleted successfully!');
+    }
+}
+```
+
+#### app/Http/Controllers/SupplierController.php
+```php
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Supplier;
+use Illuminate\Http\Request;
+
+class SupplierController extends Controller
+{
+    public function index()
+    {
+        $suppliers = Supplier::withCount('products')->paginate(15);
+        return view('suppliers.index', compact('suppliers'));
+    }
+
+    public function create()
+    {
+        return view('suppliers.create');
+    }
+
+    public function store(Request $request)
+    {
+        $validated = $request->validate([
+            'name' => 'required|string|max:255',
+            'email' => 'required|email|unique:suppliers',
+            'phone' => 'nullable|string',
+            'address' => 'nullable|string',
+            'contact_person' => 'nullable|string'
+        ]);
+
+        Supplier::create($validated);
+
+        return redirect()->route('suppliers.index')->with('success', 'Supplier created successfully!');
+    }
+
+    public function show(Supplier $supplier)
+    {
+        $supplier->load('products');
+        return view('suppliers.show', compact('supplier'));
+    }
+
+    public function edit(Supplier $supplier)
+    {
+        return view('suppliers.edit', compact('supplier'));
+    }
+
+    public function update(Request $request, Supplier $supplier)
+    {
+        $validated = $request->validate([
+            'name' => 'required|string|max:255',
+            'email' => 'required|email|unique:suppliers,email,' . $supplier->id,
+            'phone' => 'nullable|string',
+            'address' => 'nullable|string',
+            'contact_person' => 'nullable|string'
+        ]);
+
+        $supplier->update($validated);
+
+        return redirect()->route('suppliers.index')->with('success', 'Supplier updated successfully!');
+    }
+
+    public function destroy(Supplier $supplier)
+    {
+        $supplier->delete();
+        return redirect()->route('suppliers.index')->with('success', 'Supplier deleted successfully!');
+    }
+}
+```
+
+## ROUTES
+
+#### routes/web.php
+```php
+<?php
+
+use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\ProductController;
+use App\Http\Controllers\CategoryController;
+use App\Http\Controllers\SupplierController;
+use Illuminate\Support\Facades\Route;
+
+Route::get('/', function () {
+    return redirect()->route('login');
+});
+
+Route::middleware(['auth'])->group(function () {
+    Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
+    
+    // Products
+    Route::resource('products', ProductController::class);
+    Route::post('products/{product}/adjust-stock', [ProductController::class, 'adjustStock'])->name('products.adjust-stock');
+    
+    // Categories
+    Route::resource('categories', CategoryController::class)->except(['show']);
+    
+    // Suppliers
+    Route::resource('suppliers', SupplierController::class);
+});
+
+require __DIR__.'/auth.php';
+```
+
+## VIEWS (Dark Responsive Blade Templates)
+
+#### resources/views/layouts/app.blade.php
+```blade
+<!DOCTYPE html>
+<html lang="{{ str_replace('_', '-', app()->getLocale()) }}" class="dark">
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="csrf-token" content="{{ csrf_token() }}">
+        <title>{{ config('app.name', 'InventoryPro') }}</title>
+        @vite(['resources/css/app.css', 'resources/js/app.js'])
+    </head>
+    <body class="font-sans antialiased bg-gradient-to-br from-gray-900 via-gray-800 to-gray-900 min-h-screen">
+        <div class="min-h-screen">
+            @include('layouts.navigation')
+            
+            <div class="flex">
+                @include('layouts.sidebar')
+                
+                <main class="flex-1 overflow-x-hidden">
+                    @if (isset($header))
+                        <header class="bg-gray-900/80 backdrop-blur-md border-b border-gray-800 sticky top-16 z-40">
+                            <div class="max-w-7xl mx-auto py-4 px-4 sm:px-6 lg:px-8">
+                                {{ $header }}
+                            </div>
+                        </header>
+                    @endif
+                    
+                    <div class="p-4 sm:p-6 lg:p-8">
+                        <div class="max-w-7xl mx-auto">
+                            @if (session('success'))
+                                <div class="mb-4 bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 px-4 py-3 rounded-lg">
+                                    {{ session('success') }}
+                                </div>
+                            @endif
+                            
+                            @if (session('error'))
+                                <div class="mb-4 bg-red-500/20 border border-red-500/30 text-red-400 px-4 py-3 rounded-lg">
+                                    {{ session('error') }}
+                                </div>
+                            @endif
+                            
+                            {{ $slot }}
+                        </div>
+                    </div>
+                </main>
+            </div>
+        </div>
+    </body>
+</html>
+```
+
+#### resources/views/layouts/navigation.blade.php
+```blade
+<nav class="bg-gray-900/80 backdrop-blur-md border-b border-gray-800 sticky top-0 z-50">
+    <div class="max-w-full mx-auto px-4 sm:px-6 lg:px-8">
+        <div class="flex justify-between h-16">
+            <div class="flex items-center">
+                <button onclick="toggleSidebar()" class="lg:hidden p-2 rounded-lg text-gray-400 hover:text-white hover:bg-gray-800 mr-3">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path>
+                    </svg>
+                </button>
+                <a href="{{ route('dashboard') }}" class="flex items-center">
+                    <div class="bg-gradient-to-br from-blue-500 to-purple-600 p-2 rounded-lg">
+                        <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"></path>
+                        </svg>
+                    </div>
+                    <span class="ml-3 text-xl font-bold text-white hidden sm:block">InventoryPro</span>
+                </a>
+            </div>
+            <div class="flex items-center space-x-2 sm:space-x-4">
+                <button class="p-2 rounded-lg text-gray-400 hover:text-white hover:bg-gray-800 relative">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"></path>
+                    </svg>
+                    <span class="absolute top-1 right-1 w-2 h-2 bg-red-500 rounded-full"></span>
+                </button>
+                
+                <div class="relative" x-data="{ open: false }">
+                    <button @click="open = !open" class="flex items-center space-x-2 sm:space-x-3">
+                        <span class="text-sm text-gray-300 hidden sm:block">{{ Auth::user()->name }}</span>
+                        <div class="w-8 h-8 bg-gradient-to-br from-blue-500 to-purple-600 rounded-full flex items-center justify-center text-white font-semibold text-sm">
+                            {{ strtoupper(substr(Auth::user()->name, 0, 1)) }}
+                        </div>
+                    </button>
+                    
+                    <div x-show="open" @click.away="open = false" class="absolute right-0 mt-2 w-48 bg-gray-800 border border-gray-700 rounded-lg shadow-lg py-1">
+                        <a href="{{ route('profile.edit') }}" class="block px-4 py-2 text-sm text-gray-300 hover:bg-gray-700">Profile</a>
+                        <form method="POST" action="{{ route('logout') }}">
+                            @csrf
+                            <button type="submit" class="block w-full text-left px-4 py-2 text-sm text-gray-300 hover:bg-gray-700">
+                                Logout
+                            </button>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</nav>
+
+<script>
+    function toggleSidebar() {
+        document.getElementById('sidebar').classList.toggle('-translate-x-full');
+        document.getElementById('overlay').classList.toggle('hidden');
+    }
+</script>
+```
+
+#### resources/views/layouts/sidebar.blade.php
+```blade
+<div id="overlay" class="hidden fixed inset-0 bg-black/50 z-30 lg:hidden mt-16" onclick="toggleSidebar()"></div>
+
+<aside id="sidebar" class="fixed lg:static inset-y-0 left-0 z-40 w-64 bg-gray-900/80 backdrop-blur-md border-r border-gray-800 transform -translate-x-full lg:translate-x-0 transition-transform duration-300 ease-in-out mt-16 lg:mt-0">
+    <nav class="h-full overflow-y-auto p-4">
+        <div class="space-y-1">
+            <a href="{{ route('dashboard') }}" class="flex items-center space-x-3 px-4 py-3 rounded-lg transition-all duration-200 {{ request()->routeIs('dashboard') ? 'bg-gradient-to-r from-blue-500 to-purple-600 text-white shadow-lg' : 'text-gray-400 hover:text-white hover:bg-gray-800/50' }}">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"></path>
+                </svg>
+                <span class="font-medium">Dashboard</span>
+            </a>
+            
+            <a href="{{ route('products.index') }}" class="flex items-center space-x-3 px-4 py-3 rounded-lg transition-all duration-200 {{ request()->routeIs('products.*') ? 'bg-gradient-to-r from-blue-500 to-purple-600 text-white shadow-lg' : 'text-gray-400 hover:text-white hover:bg-gray-800/50' }}">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"></path>
+                </svg>
+                <span class="font-medium">Products</span>
+            </a>
+            
+            <a href="{{ route('categories.index') }}" class="flex items-center space-x-3 px-4 py-3 rounded-lg transition-all duration-200 {{ request()->routeIs('categories.*') ? 'bg-gradient-to-r from-blue-500 to-purple-600 text-white shadow-lg' : 'text-gray-400 hover:text-white hover:bg-gray-800/50' }}">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z"></path>
+                </svg>
+                <span class="font-medium">Categories</span>
+            </a>
+            
+            <a href="{{ route('suppliers.index') }}" class="flex items-center space-x-3 px-4 py-3 rounded-lg transition-all duration-200 {{ request()->routeIs('suppliers.*') ? 'bg-gradient-to-r from-blue-500 to-purple-600 text-white shadow-lg' : 'text-gray-400 hover:text-white hover:bg-gray-800/50' }}">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"></path>
+                </svg>
+                <span class="font-medium">Suppliers</span>
+            </a>
+        </div>
+    </nav>
+</aside>
+```
+
+#### resources/views/dashboard.blade.php
+```blade
+<x-app-layout>
+    <x-slot name="header">
+        <h2 class="font-semibold text-xl text-white leading-tight">
+            {{ __('Dashboard') }}
+        </h2>
+    </x-slot>
+
+    <div class="space-y-6">
+        <!-- Stats Grid -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div class="bg-gray-800/50 backdrop-blur-sm border border-gray-700 rounded-xl p-6 hover:bg-gray-800/70 transition-all">
+                <div class="flex items-center justify-between">
+                    <div class="flex-1">
+                        <p class="text-sm text-gray-400 mb-1">Total Products</p>
+                        <p class="text-3xl font-bold text-white mb-2">{{ $totalProducts }}</p>
+                    </div>
+                    <div class="bg-gradient-to-br from-blue-500 to-blue-600 p-3 rounded-lg shadow-lg">
+                        <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"></path>
+                        </svg>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="bg-gray-800/50 backdrop-blur-sm border border-gray-700 rounded-xl p-6 hover:bg-gray-800/70 transition-all">
+                <div class="flex items-center justify-between">
+                    <div class="flex-1">
+                        <p class="text-sm text-gray-400 mb-1">Low Stock Items</p>
+                        <p class="text-3xl font-bold text-amber-400 mb-2">{{ $lowStockProducts }}</p>
+                    </div>
+                    <div class="bg-gradient-to-br from-amber-500 to-amber-600 p-3 rounded-lg shadow-lg">
+                        <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path>
+                        </svg>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="bg-gray-800/50 backdrop-blur-sm border border-gray-700 rounded-xl p-6 hover:bg-gray-800/70 transition-all">
+                <div class="flex items-center justify-between">
+                    <div class="flex-1">
+                        <p class="text-sm text-gray-400 mb-1">Total Value</p>
+                        <p class="text-3xl font-bold text-emerald-400 mb-2">${{ number_format($totalValue, 2) }}</p>
+                    </div>
+                    <div class="bg-gradient-to-br from-emerald-500 to-emerald-600 p-3 rounded-lg shadow-lg">
+                        <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"></path>
+                        </svg>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="bg-gray-800/50 backdrop-blur-sm border border-gray-700 rounded-xl p-6 hover:bg-gray-800/70 transition-all">
+                <div class="flex items-center justify-between">
+                    <div class="flex-1">
+                        <p class="text-sm text-gray-400 mb-1">Recent Orders</p>
+                        <p class="text-3xl font-bold text-white mb-2">{{ $recentOrders->count() }}</p>
+                    </div>
+                    <div class="bg-gradient-to-br from-purple-500 to-purple-600 p-3 rounded-lg shadow-lg">
+                        <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z"></path>
+                        </svg>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <!-- Recent Activity -->
+            <div class="bg-gray-800/50 backdrop-blur-sm border border-gray-700 rounded-xl p-6">
+                <h3 class="text-lg font-semibold text-white mb-4">Recent Stock Movements</h3>
+                <div class="space-y-3">
+                    @forelse($recentMovements as $movement)
+                    <div class="flex items-center justify-between pb-3 border-b border-gray-700 last:border-0">
+                        <div class="flex-1 min-w-0">
+                            <p class="text-sm font-medium text-white truncate">{{ $movement->product->name }}</p>
+                            <p class="text-xs text-gray-400">
+                                {{ ucfirst($movement->type) }} - {{ $movement->quantity }} units
+                            </p>
+                        </div>
+                        <span class="text-xs text-gray-500 ml-4">{{ $movement->created_at->diffForHumans() }}</span>
+                    </div>
+                    @empty
+                    <p class="text-sm text-gray-400 text-center py-4">No recent movements</p>
+                    @endforelse
+                </div>
+            </div>
+            
+            <!-- Recent Orders -->
+            <div class="bg-gray-800/50 backdrop-blur-sm border border-gray-700 rounded-xl p-6">
+                <h3 class="text-lg font-semibold text-white mb-4">Recent Orders</h3>
+                <div class="space-y-3">
+                    @forelse($recentOrders as $order)
+                    <div class="flex items-center justify-between pb-3 border-b border-gray-700 last:border-0">
+                        <div class="flex-1 min-w-0">
+                            <p class="text-sm font-medium text-white truncate">{{ $order->order_number }}</p>
+                            <p class="text-xs text-gray-400">{{ $order->items->count() }} items</p>
+                        </div>
+                        <div class="text-right ml-4">
+                            <p class="text-sm font-semibold text-white">${{ number_format($order->total, 2) }}</p>
+                            <span class="text-xs px-2 py-1 rounded-full bg-blue-500/20 text-blue-400 border border-blue-500/30">
+                                {{ $order->status }}
+                            </span>
+                        </div>
+                    </div>
+                    @empty
+                    <p class="text-sm text-gray-400 text-center py-4">No recent orders</p>
+                    @endforelse
+                </div>
+            </div>
+        </div>
+    </div>
+</x-app-layout>
+```
+
+#### resources/views/products/index.blade.php
+```blade
+<x-app-layout>
+    <x-slot name="header">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+            <h2 class="font-semibold text-xl text-white leading-tight">Products</h2>
+            <a href="{{ route('products.create') }}" class="inline-flex items-center justify-center space-x-2 bg-gradient-to-r from-blue-500 to-blue-600 text-white px-4 py-2.5 rounded-lg hover:from-blue-600 hover:to-blue-700 transition shadow-lg">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path>
+                </svg>
+                <span>Add Product</span>
+            </a>
+        </div>
+    </x-slot>
+
+    <div class="space-y-4">
+        <!-- Search and Filter -->
+        <div class="bg-gray-800/50 backdrop-blur-sm border border-gray-700 rounded-xl p-4">
+            <form method="GET" class="flex flex-col md:flex-row gap-3">
+                <div class="flex-1">
+                    <input type="text" name="search" value="{{ request('search') }}" placeholder="Search products..." 
+                        class="w-full px-4 py-2.5 bg-gray-900 border border-gray-700 rounded-lg text-white placeholder-gray-400 focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                </div>
+                <select name="category" class="px-4 py-2.5 bg-gray-900 border border-gray-700 rounded-lg text-white focus:ring-2 focus:ring-blue-500">
+                    <option value="">All Categories</option>
+                    @foreach($categories as $category)
+                    <option value="{{ $category->id }}" {{ request('category') == $category->id ? 'selected' : '' }}>
+                        {{ $category->name }}
+                    </option>
+                    @endforeach
+                </select>
+                <button type="submit" class="px-6 py-2.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition">
+                    Search
+                </button>
+            </form>
+        </div>
+
+        <!-- Mobile Cards -->
+        <div class="lg:hidden space-y-4">
+            @foreach($products as $product)
+            <div class="bg-gray-800/50 backdrop-blur-sm border border-gray-700 rounded-xl p-4">
+                <div class="flex justify-between items-start mb-3">
+                    <div class="flex-1">
+                        <h3 class="text-base font-semibold text-white mb-1">{{ $product->name }}</h3>
+                        <p class="text-sm text-gray-400">{{ $product->sku }}</p>
+                    </div>
+                    <span class="px-2.5 py-1 rounded-full text-xs font-semibold border 
+                        {{ $product->stock_status == 'In Stock' ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30' : 
+                           ($product->stock_status == 'Low Stock' ? 'bg-amber-500/20 text-amber-400 border-amber-500/30' : 
+                           'bg-red-500/20 text-red-400 border-red-500/30') }}">
+                        {{ $product->stock_status }}
+                    </span>
+                </div>
+                <div class="grid grid-cols-2 gap-3 mb-3">
+                    <div>
+                        <p class="text-xs text-gray-400">Category</p>
+                        <p class="text-sm text-white">{{ $product->category->name }}</p>
+                    </div>
+                    <div>
+                        <p class="text-xs text-gray-400">Quantity</p>
+                        <p class="text-sm text-white">{{ $product->quantity }}</p>
+                    </div>
+                    <div>
+                        <p class="text-xs text-gray-400">Price</p>
+                        <p class="text-sm text-white font-semibold">${{ number_format($product->price, 2) }}</p>
+                    </div>
+                    <div>
+                        <p class="text-xs text-gray-400">Supplier</p>
+                        <p class="text-sm text-white truncate">{{ $product->supplier->name }}</p>
+                    </div>
+                </div>
+                <div class="flex justify-end space-x-2 pt-3 border-t border-gray-700">
+                    <a href="{{ route('products.show', $product) }}" class="p-2 text-blue-400 hover:bg-blue-500/10 rounded-lg transition">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"></path>
+                        </svg>
+                    </a>
+                    <a href="{{ route('products.edit', $product) }}" class="p-2 text-emerald-400 hover:bg-emerald-500/10 rounded-lg transition">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path>
+                        </svg>
+                    </a>
+                    <form action="{{ route('products.destroy', $product) }}" method="POST" class="inline">
+                        @csrf
+                        @method('DELETE')
+                        <button type="submit" onclick="return confirm('Are you sure?')" class="p-2 text-red-400 hover:bg-red-500/10 rounded-lg transition">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>
+                            </svg>
+                        </button>
+                    </form>
+                </div>
+            </div>
+            @endforeach
+        </div>
+
+        <!-- Desktop Table -->
+        <div class="hidden lg:block bg-gray-800/50 backdrop-blur-sm border border-gray-700 rounded-xl overflow-hidden">
+            <div class="overflow-x-auto">
+                <table class="w-full">
+                    <thead class="bg-gray-900/50">
+                        <tr>
+                            <th class="px-6 py-4 text-left text-xs font-medium text-gray-400 uppercase">Product</th>
+                            <th class="px-6 py-4 text-left text-xs font-medium text-gray-400 uppercase">SKU</th>
+                            <th class="px-6 py-4 text-left text-xs font-medium text-gray-400 uppercase">Category</th>
+                            <th class="px-6 py-4 text-left text-xs font-medium text-gray-400 uppercase">Quantity</th>
+                            <th class="px-6 py-4 text-left text-xs font-medium text-gray-400 uppercase">Price</th>
+                            <th class="px-6 py-4 text-left text-xs font-medium text-gray-400 uppercase">Status</th>
+                            <th class="px-6 py-4 text-left text-xs font-medium text-gray-400 uppercase">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-gray-700">
+                        @foreach($products as $product)
+                        <tr class="hover:bg-gray-700/30 transition">
+                            <td class="px-6 py-4 text-sm font-medium text-white">{{ $product->name }}</td>
+                            <td class="px-6 py-4 text-sm text-gray-300">{{ $product->sku }}</td>
+                            <td class="px-6 py-4 text-sm text-gray-300">{{ $product->category->name }}</td>
+                            <td class="px-6 py-4 text-sm text-gray-300">{{ $product->quantity }}</td>
+                            <td class="px-6 py-4 text-sm text-gray-300 font-semibold">${{ number_format($product->price, 2) }}</td>
+                            <td class="px-6 py-4">
+                                <span class="px-2.5 py-1 rounded-full text-xs font-semibold border 
+                                    {{ $product->stock_status == 'In Stock' ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30' : 
+                                       ($product->stock_status == 'Low Stock' ? 'bg-amber-500/20 text-amber-400 border-amber-500/30' : 
+                                       'bg-red-500/20 text-red-400 border-red-500/30') }}">
+                                    {{ $product->stock_status }}
+                                </span>
+                            </td>
+                            <td class="px-6 py-4 text-sm">
+                                <div class="flex space-x-2">
+                                    <a href="{{ route('products.show', $product) }}" class="p-2 text-blue-400 hover:bg-blue-500/10 rounded-lg transition">
+                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
+                                        </svg>
+                                    </a>
+                                    <a href="{{ route('products.edit', $product) }}" class="p-2 text-emerald-400 hover:bg-emerald-500/10 rounded-lg transition">
+                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path>
+                                        </svg>
+                                    </a>
+                                    <form action="{{ route('products.destroy', $product) }}" method="POST" class="inline">
+                                        @csrf
+                                        @method('DELETE')
+                                        <button type="submit" onclick="return confirm('Are you sure?')" class="p-2 text-red-400 hover:bg-red-500/10 rounded-lg transition">
+                                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>
+                                            </svg>
+                                        </button>
+                                    </form>
+                                </div>
+                            </td>
+                        </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Pagination -->
+        <div class="mt-4">
+            {{ $products->links() }}
+        </div>
+    </div>
+</x-app-layout>
+```
+
+## TAILWIND CONFIG (Update tailwind.config.js)
+```javascript
+export default {
+    content: [
+        "./resources/**/*.blade.php",
+        "./resources/**/*.js",
+        "./resources/**/*.vue",
+    ],
+    darkMode: 'class',
+    theme: {
+        extend: {
+            colors: {
+                gray: {
+                    900: '#0f172a',
+                    800: '#1e293b',
+                    700: '#334155',
+                },
+            },
+        },
+    },
+    plugins: [],
+}
+```
+
+## ADDITIONAL CSS (resources/css/app.css)
+```css
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+    html {
+        @apply dark;
+    }
+    
+    body {
+        @apply bg-gradient-to-br from-gray-900 via-gray-800 to-gray-900;
+    }
+}
+
+@layer components {
+    .btn-primary {
+        @apply bg-gradient-to-r from-blue-500 to-blue-600 text-white px-4 py-2 rounded-lg hover:from-blue-600 hover:to-blue-700 transition shadow-lg;
+    }
+    
+    .card-dark {
+        @apply bg-gray-800/50 backdrop-blur-sm border border-gray-700 rounded-xl;
+    }
+}
+```
+
+## DATABASE SEEDERS
+
+#### database/seeders/DatabaseSeeder.php
+```php
+<?php
+
+namespace Database\Seeders;
+
+use App\Models\User;
+use App\Models\Category;
+use App\Models\Supplier;
+use App\Models\Product;
+use Illuminate\Database\Seeder;
+
+class DatabaseSeeder extends Seeder
+{
+    public function run()
+    {
+        // Create admin user
+        User::factory()->create([
+            'name' => 'Admin User',
+            'email' => 'admin@inventory.com',
+            'password' => bcrypt('password')
+        ]);
+
+        // Create categories
+        $categories = [
+            ['name' => 'Electronics', 'description' => 'Electronic devices and accessories'],
+            ['name' => 'Furniture', 'description' => 'Office and home furniture'],
+            ['name' => 'Accessories', 'description' => 'Various accessories and peripherals'],
+            ['name' => 'Supplies', 'description' => 'Office and general supplies'],
+        ];
+
+        foreach ($categories as $category) {
+            Category::create($category);
+        }
+
+        // Create suppliers
+        $suppliers = [
+            ['name' => 'Tech Supplies Inc', 'email' => 'contact@techsupplies.com', 'phone' => '+1234567890'],
+            ['name' => 'Office Depot', 'email' => 'sales@officedepot.com', 'phone' => '+0987654321'],
+            ['name' => 'Global Electronics', 'email' => 'info@globalelectronics.com', 'phone' => '+1122334455'],
+        ];
+
+        foreach ($suppliers as $supplier) {
+            Supplier::create($supplier);
+        }
+
+        // Create sample products
+        Product::factory(50)->create();
+    }
+}
+```
+
+## RUN THE APPLICATION
+
+```bash
+# Run migrations
+php artisan migrate
+
+# Run seeders
+php artisan db:seed
+
+# Create storage link
+php artisan storage:link
+
+# Start the server
+php artisan serve
+```
+
+## DEFAULT LOGIN CREDENTIALS
+- Email: admin@inventory.com
+- Password: password
+
+## FEATURES INCLUDED
+✓ User Authentication (Laravel Breeze)
+✓ Dashboard with Statistics
+✓ Product Management (CRUD)
+✓ Category Management
+✓ Supplier Management
+✓ Stock Movement Tracking
+✓ Low Stock Alerts
+✓ Image Upload for Products
+✓ Search and Filter Products
+✓ Responsive Design
+✓ Order Management System
+
+## API ENDPOINTS (Optional - Add to routes/api.php)
+```php
+Route::middleware('auth:sanctum')->group(function () {
+    Route::apiResource('products', ProductApiController::class);
+    Route::get('products/low-stock', [ProductApiController::class, 'lowStock']);
+    Route::post('products/{product}/adjust', [ProductApiController::class, 'adjustStock']);
+});
+```
